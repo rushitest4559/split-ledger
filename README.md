@@ -3,7 +3,7 @@
 MySQL = 8.0.46  
 
 <!-- Database and Tables -->
-
+```sql
 CREATE DATABASE IF NOT EXISTS split_ledger
     CHARACTER SET utf8mb4
     COLLATE utf8mb4_unicode_ci;
@@ -54,3 +54,4 @@ CREATE TABLE expense_splits (
     CONSTRAINT fk_splits_user FOREIGN KEY (user_id) REFERENCES users(id),
     CONSTRAINT chk_splits_share CHECK (share_paise >= 0)
 ) ENGINE=InnoDB
+```

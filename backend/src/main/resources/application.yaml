@@ -1,0 +1,12 @@
+spring:
+  application:
+    name: split-ledger
+  datasource:
+    url: jdbc:mysql://localhost:3306/split_ledger
+    username: root
+    password: ${DB_PASSWORD}
+  jpa:
+    hibernate:
+      ddl-auto: validate
+  flyway:
+    enabled: true

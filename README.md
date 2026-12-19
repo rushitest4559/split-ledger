@@ -1,59 +1,28 @@
+# Split Ledger
 
-<!-- Versions -->
-MySQL = 8.0.46  
+Group expense tracker with a secure, fully audited ledger.
 
-<!-- Database and Tables -->
-```sql
-CREATE DATABASE IF NOT EXISTS split_ledger
-    CHARACTER SET utf8mb4
-    COLLATE utf8mb4_unicode_ci;
+## Stack
+Java 25, Spring Boot, MySQL 8, Flyway, React
 
-USE split_ledger;
+## MVP Features
+- Register / login with JWT + refresh tokens
+- Groups with roles: ADMIN, MEMBER
+- Add expenses with equal splits (amounts stored in paise)
+- Balances: who owes whom
+- Settlements between members
+- Audit log of every change (who, what, old/new value, when)
+- Void instead of delete
 
-CREATE TABLE users (
-    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-    name VARCHAR(100) NOT NULL,
-    email VARCHAR(190) NOT NULL UNIQUE,
-    password_hash VARCHAR(255) NOT NULL,
-    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
-) ENGINE=InnoDB;
+## Database
+8 tables: users, expense_groups, group_members, expenses,
+expense_splits, settlements, audit_log, refresh_tokens.
+Schema lives in `src/main/resources/db/migration`.
 
-CREATE TABLE `groups` (
-    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-    name VARCHAR(120) NOT NULL,
-    created_by BIGINT UNSIGNED NOT NULL,
-    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    CONSTRAINT fk_groups_created_by FOREIGN KEY (created_by) REFERENCES users(id)
-) ENGINE=InnoDB;
+## Run
+1. Create MySQL database `split_ledger`
+2. Set DB credentials in `application.yml`
+3. `./mvnw spring-boot:run`
 
-CREATE TABLE group_members (
-    group_id BIGINT UNSIGNED NOT NULL,
-    user_id BIGINT UNSIGNED NOT NULL,
-    joined_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    PRIMARY KEY (group_id, user_id),
-    CONSTRAINT fk_gm_group FOREIGN KEY (group_id) REFERENCES `groups`(id) ON DELETE CASCADE,
-    CONSTRAINT fk_gm_user FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
-) ENGINE=InnoDB;
-
-CREATE TABLE expenses (
-    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
-    group_id BIGINT UNSIGNED NOT NULL,
-    paid_by BIGINT UNSIGNED NOT NULL,
-    amount_paise BIGINT NOT NULL,
-    description VARCHAR(255) NOT NULL,
-    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    CONSTRAINT fk_expenses_group FOREIGN KEY (group_id) REFERENCES `groups`(id) ON DELETE CASCADE,
-    CONSTRAINT fk_expenses_paid_by FOREIGN KEY (paid_by) REFERENCES users(id),
-    CONSTRAINT chk_expenses_amount CHECK (amount_paise > 0)
-) ENGINE=InnoDB;
-
-CREATE TABLE expense_splits (
-    expense_id BIGINT UNSIGNED NOT NULL,
-    user_id BIGINT UNSIGNED NOT NULL,
-    share_paise BIGINT NOT NULL,
-    PRIMARY KEY (expense_id, user_id),
-    CONSTRAINT fk_splits_expense FOREIGN KEY (expense_id) REFERENCES expenses(id) ON DELETE CASCADE,
-    CONSTRAINT fk_splits_user FOREIGN KEY (user_id) REFERENCES users(id),
-    CONSTRAINT chk_splits_share CHECK (share_paise >= 0)
-) ENGINE=InnoDB;
-```
+## Status
+MVP in progress.

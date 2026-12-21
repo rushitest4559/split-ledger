@@ -11,6 +11,7 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Date;
+import io.jsonwebtoken.Claims;
 
 @Service
 public class JwtService {
@@ -37,5 +38,10 @@ public class JwtService {
 
     public long accessTokenSeconds() {
         return accessMinutes * 60;
+    }
+    /** Verifies signature and expiry. Throws JwtException if invalid. */
+    public Claims parseToken(String token) {
+        return Jwts.parser().verifyWith(key).build()
+                .parseSignedClaims(token).getPayload();
     }
 }

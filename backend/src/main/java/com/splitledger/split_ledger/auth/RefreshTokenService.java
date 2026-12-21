@@ -12,6 +12,10 @@ import java.time.Instant;
 import java.util.Base64;
 import java.util.HexFormat;
 
+import com.splitledger.split_ledger.common.ApiException;
+import org.springframework.http.HttpStatus;
+import org.springframework.transaction.annotation.Transactional;
+
 @Service
 public class RefreshTokenService {
 
@@ -44,5 +48,24 @@ public class RefreshTokenService {
         } catch (NoSuchAlgorithmException e) {
             throw new IllegalStateException(e);
         }
+    }
+
+    /** Validates the token, revokes it (rotation) and returns the user id. */
+    @Transactional
+    public Long consume(String raw) {
+        RefreshToken token = repository.findByTokenHash(hash(raw))
+                .filter(t -> t.getRevokedAt() == null)
+                .filter(t -> t.getExpiresAt().isAfter(Instant.now()))
+                .orElseThrow(() -> new ApiException(HttpStatus.UNAUTHORIZED, "Invalid refresh token"));
+        token.setRevokedAt(Instant.now());
+        return token.getUserId();
+    }
+
+    /** Logout: revokes the token if it exists. Unknown or already revoked tokens are ignored. */
+    @Transactional
+    public void revoke(String raw) {
+        repository.findByTokenHash(hash(raw))
+                .filter(t -> t.getRevokedAt() == null)
+                .ifPresent(t -> t.setRevokedAt(Instant.now()));
     }
 }

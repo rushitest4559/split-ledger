@@ -50,4 +50,21 @@ public class AuthService {
         String refresh = refreshTokenService.create(user.getId());
         return new LoginResponse(access, refresh, "Bearer", jwtService.accessTokenSeconds());
     }
+
+    @Transactional
+    public LoginResponse refresh(RefreshRequest request) {
+        Long userId = refreshTokenService.consume(request.refreshToken());
+
+        User user = userRepository.findById(userId)
+                .filter(u -> u.getStatus() == UserStatus.ACTIVE)
+                .orElseThrow(() -> new ApiException(HttpStatus.UNAUTHORIZED, "Invalid refresh token"));
+
+        String access = jwtService.generateAccessToken(user);
+        String newRefresh = refreshTokenService.create(user.getId());
+        return new LoginResponse(access, newRefresh, "Bearer", jwtService.accessTokenSeconds());
+    }
+
+    public void logout(RefreshRequest request) {
+        refreshTokenService.revoke(request.refreshToken());
+    }
 }

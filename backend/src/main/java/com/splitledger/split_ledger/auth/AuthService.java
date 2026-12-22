@@ -1,11 +1,15 @@
 package com.splitledger.split_ledger.auth;
 
+import com.splitledger.split_ledger.audit.AuditAction;
+import com.splitledger.split_ledger.audit.AuditService;
 import com.splitledger.split_ledger.common.ApiException;
 import com.splitledger.split_ledger.user.*;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+
+import java.util.Map;
 
 @Service
 public class AuthService {
@@ -14,15 +18,18 @@ public class AuthService {
     private final PasswordEncoder passwordEncoder;
     private final JwtService jwtService;
     private final RefreshTokenService refreshTokenService;
+    private final AuditService auditService;
 
     public AuthService(UserRepository userRepository,
-                   PasswordEncoder passwordEncoder,
-                   JwtService jwtService,
-                   RefreshTokenService refreshTokenService) {
+                       PasswordEncoder passwordEncoder,
+                       JwtService jwtService,
+                       RefreshTokenService refreshTokenService,
+                       AuditService auditService) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.jwtService = jwtService;
         this.refreshTokenService = refreshTokenService;
+        this.auditService = auditService;
     }
 
     @Transactional
@@ -35,8 +42,13 @@ public class AuthService {
         user.setName(req.name().trim());
         user.setEmail(email);
         user.setPasswordHash(passwordEncoder.encode(req.password()));
-        return UserResponse.from(userRepository.save(user));
+        User saved = userRepository.save(user);
+
+        auditService.log(saved.getId(), null, AuditAction.USER_REGISTERED, "USER", saved.getId(),
+                null, Map.of("name", saved.getName(), "email", saved.getEmail()));
+        return UserResponse.from(saved);
     }
+
     @Transactional
     public LoginResponse login(LoginRequest request) {
         String email = request.email().trim().toLowerCase();
@@ -48,6 +60,8 @@ public class AuthService {
 
         String access = jwtService.generateAccessToken(user);
         String refresh = refreshTokenService.create(user.getId());
+        auditService.log(user.getId(), null, AuditAction.USER_LOGGED_IN, "USER", user.getId(),
+                null, null);
         return new LoginResponse(access, refresh, "Bearer", jwtService.accessTokenSeconds());
     }
 
@@ -64,7 +78,10 @@ public class AuthService {
         return new LoginResponse(access, newRefresh, "Bearer", jwtService.accessTokenSeconds());
     }
 
+    @Transactional
     public void logout(RefreshRequest request) {
-        refreshTokenService.revoke(request.refreshToken());
+        refreshTokenService.revoke(request.refreshToken())
+                .ifPresent(userId -> auditService.log(userId, null, AuditAction.USER_LOGGED_OUT,
+                        "USER", userId, null, null));
     }
 }

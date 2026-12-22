@@ -15,6 +15,7 @@ import java.util.HexFormat;
 import com.splitledger.split_ledger.common.ApiException;
 import org.springframework.http.HttpStatus;
 import org.springframework.transaction.annotation.Transactional;
+import java.util.Optional;
 
 @Service
 public class RefreshTokenService {
@@ -61,11 +62,14 @@ public class RefreshTokenService {
         return token.getUserId();
     }
 
-    /** Logout: revokes the token if it exists. Unknown or already revoked tokens are ignored. */
+        /** Logout: revokes the token if active and returns its user id. Otherwise empty. */
     @Transactional
-    public void revoke(String raw) {
-        repository.findByTokenHash(hash(raw))
-                .filter(t -> t.getRevokedAt() == null)
-                .ifPresent(t -> t.setRevokedAt(Instant.now()));
+    public Optional<Long> revoke(String raw) {
+        return repository.findByTokenHash(hash(raw))
+            .filter(t -> t.getRevokedAt() == null)
+            .map(t -> {
+                t.setRevokedAt(Instant.now());
+                return t.getUserId();
+            });
     }
 }

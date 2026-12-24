@@ -2,7 +2,7 @@
 
 > **AI model: read this fully before answering.** It is the complete handover. Do not ask the owner to repeat anything here. Follow section 2 strictly. At the end of a work session, output this whole file updated (section 11).
 
-Last updated: 2026-12-22
+Last updated: 2026-12-24
 
 ## 1. Project
 
@@ -18,9 +18,9 @@ A group expense splitter (like Splitwise) with a **secure, audited ledger**: who
 - **Do not overcomplicate.** Limit features. Simple, standard, explainable in an interview.
 - **Very short, to-the-point answers.**
 - Owner is a student learning to **think like an engineer**: explain why, suggest better approaches, point out mistakes.
-- If the owner is only brainstorming, do not push code.
-- One small step at a time → test in Postman → commit → next step.
-- When building, give: exact file paths, full code, Postman tests with expected status codes, commit message.
+- **Discuss and brainstorm a new feature (UX, rules) before building it.** If only brainstorming, do not push code.
+- One small step at a time → test hard in Postman → commit → next step.
+- When building, give: exact file paths, full code, Postman tests (method, URL, token, body, expected status), commit message.
 - Ask for existing code before changing a file you have not seen.
 - Owner uses **Windows PowerShell, VS Code, Postman**.
 - MVP first. Fix edge cases that break **money or security**; list the rest as known limitations.
@@ -55,9 +55,10 @@ $env:JWT_SECRET = [Convert]::ToBase64String((1..48 | ForEach-Object { Get-Random
 
 ### Built
 
-- `auth/`: `AuthController`, `AuthService`, `JwtService`, `JwtAuthFilter`, `RefreshToken`, `RefreshTokenRepository`, `RefreshTokenService` (`create`, `consume`, `revoke` returns `Optional<Long>` user id, `hash`), request/response DTOs
-- `user/`: `User`, `UserStatus`, `SystemRole`, `UserRepository`, `UserResponse`, `UserController`
+- `auth/`: `AuthController`, `AuthService`, `JwtService`, `JwtAuthFilter` (principal is the `Long` user id), `RefreshToken`, `RefreshTokenRepository`, `RefreshTokenService`, request/response DTOs
+- `user/`: `User`, `UserStatus`, `SystemRole`, `UserRepository` (`findByEmail`, `existsByEmail`), `UserResponse`, `UserController`
 - `audit/`: `AuditAction`, `AuditLog` (immutable), `AuditLogRepository` (save only), `AuditService`
+- `group/`: `ExpenseGroup`, `GroupMember` (`@EmbeddedId GroupMemberId`), `GroupRole`, `ExpenseGroupRepository`, `GroupMemberRepository` (`findMyGroups`, `findActiveMembership`, `findActiveMembers`), `GroupService` (`create`, `myGroups`, `details`, private `requireActiveUser`, `requireMember`), `GroupController`, `CreateGroupRequest`, `GroupResponse`, `GroupDetailResponse`, `GroupMemberResponse`
 - `common/`, `config/` (`SecurityConfig`, `PasswordConfig`), `HealthController`
 
 | Endpoint | Auth | Result |
@@ -68,9 +69,12 @@ $env:JWT_SECRET = [Convert]::ToBase64String((1..48 | ForEach-Object { Get-Random
 | `POST /auth/refresh` | open (token in body) | 200 new pair / 401 / 400 |
 | `POST /auth/logout` | open (token in body) | 204 always |
 | `GET /me` | Bearer | 200 / 401 |
+| `POST /groups` | Bearer | 201, creator is ADMIN / 400 / 401 |
+| `GET /groups` | Bearer | 200 my active groups / 401 |
+| `GET /groups/{id}` | active member | 200 with members / 401 / 403 |
 
 ### Auth design
-- Access token: JWT HS256, 15 min, claims `sub` (user id), `role`. Not revocable early (accepted).
+- Access token: JWT HS256, 15 min, claims `sub` (user id), `role` (system role). Not revocable early (accepted).
 - Refresh token: random string, 7 days, only SHA-256 hash stored, rotated on each use. Logout revokes only the token sent.
 - Passwords: BCrypt, 8 to 72 characters. Emails trimmed and lowercased.
 - Same 401 for unknown email, wrong password and disabled user.
@@ -81,14 +85,14 @@ $env:JWT_SECRET = [Convert]::ToBase64String((1..48 | ForEach-Object { Get-Random
 - Audit every **state change**. Never audit GET reads, token refresh or validation errors.
 - **Failed logins are not audited** (decided).
 - Never store passwords, hashes or tokens. `audit_log` is insert-only.
-- Now audited: `USER_REGISTERED`, `USER_LOGGED_IN`, `USER_LOGGED_OUT`
+- Now audited: `USER_REGISTERED`, `USER_LOGGED_IN`, `USER_LOGGED_OUT`, `GROUP_CREATED`
 - **Every new feature must add its audit calls as part of being done.**
 
 ## 5. Scope
 
 **MVP**
 1. Register, login, JWT + refresh, logout
-2. Groups: creator is **ADMIN**, others **MEMBER**; add by email
+2. Groups: create, list, view, add/remove members, leave, delete (soft)
 3. Expenses with equal split (extra paise go to first members)
 4. Balances: computed from expenses, splits and settlements, **never stored**
 5. Settlements (one-sided record, no confirmation)
@@ -96,16 +100,16 @@ $env:JWT_SECRET = [Convert]::ToBase64String((1..48 | ForEach-Object { Get-Random
 7. Void instead of delete
 8. Simple React frontend
 
-**After MVP (resume polish, only if time):** Testcontainers tests, login rate limiting, `ApiError` for validation errors, README diagram, debt simplification.
+**After MVP (only if time):** Testcontainers tests, login rate limiting, `ApiError` for validation errors, README diagram, debt simplification.
 
-**Not planned:** invitations, exact/percent splits, multi-currency, notifications, expense editing, unregistered members, email verification, social login, receipt scan, UPI import, token theft detection, log out all devices.
+**Not planned in MVP:** invitations, ownership transfer, exact/percent splits, multi-currency, notifications, expense editing, unregistered members, email verification, social login, receipt scan, UPI import, token theft detection, log out all devices.
 
 ## 6. Database (`V1__init.sql` is the source of truth)
 
 | Table | Key columns |
 |---|---|
 | `users` | id, name, email (unique), password_hash, status (ACTIVE/DISABLED), system_role (USER/PLATFORM_ADMIN), created_at, updated_at |
-| `expense_groups` | id, name, created_by, created_at, deleted_at (`groups` is reserved) |
+| `expense_groups` | id, name (120), created_by, created_at, deleted_at (`groups` is reserved) |
 | `group_members` | PK (group_id, user_id), role (ADMIN/MEMBER), joined_at, left_at |
 | `expenses` | id, group_id, paid_by, amount_paise, description, expense_date, created_by, created_at, updated_at, voided_at, version |
 | `expense_splits` | PK (expense_id, user_id), share_paise |
@@ -113,53 +117,62 @@ $env:JWT_SECRET = [Convert]::ToBase64String((1..48 | ForEach-Object { Get-Random
 | `audit_log` | id, actor_id, group_id, action, entity_type, entity_id, old_value, new_value, ip_address, created_at |
 | `refresh_tokens` | id, user_id, token_hash, expires_at, revoked_at, created_at |
 
-No `ON DELETE CASCADE`. Dummy data: manual SQL only, never in Flyway; copy a password hash from an API-registered user and set timestamps yourself.
+No `ON DELETE CASCADE`. Dummy data: manual SQL only, never in Flyway.
 
 ## 7. Status
 
 - [x] Setup, Flyway `V1`, error format, security baseline, health
 - [x] Register, login, JWT filter, `/me`, refresh, logout (tested)
 - [x] Audit module + audit of register, login, logout (basic test; fuller audit testing later)
-- [ ] **Groups + members + role checks (NEXT)**
+- [x] Groups step 1: create + list my groups (tested)
+- [x] Groups step 2: group details with membership check (tested)
+- [ ] **Groups step 3: add member (NEXT)**
+- [ ] Groups step 4: remove member / leave
+- [ ] Groups step 5: delete group
 - [ ] Expenses + equal splits
 - [ ] Balances
 - [ ] Settlements
 - [ ] React frontend
 
-## 8. Next step: Groups (proposed, confirm with owner first)
+**Not yet tested:** a non-owner MEMBER viewing a group (needs step 3; no manual SQL used). Test it first after step 3.
+
+## 8. Groups rules (agreed with owner; may change in v2)
+
+- One owner per group (the creator, role `ADMIN`). No ownership transfer.
+- Owner adds and removes members and deletes the group. Owner **cannot leave**.
+- Members can view everything in their own group (name, email, role of members) and can leave.
+- Active member means `left_at IS NULL` and group `deleted_at IS NULL`.
+- Missing group, deleted group and non-member all return the same 403.
+- Group roles are read from the DB on every request, not stored in the JWT. `PLATFORM_ADMIN` has no special group access.
+- Delete group = set `deleted_at`. Leave/remove = set `left_at`. History stays.
+- Once expenses exist: no leave/remove with a non-zero balance; no group delete until all balances are zero.
+
+### Remaining endpoints
 
 | Endpoint | Who | Result |
 |---|---|---|
-| `POST /groups` | logged in | 201, creator is ADMIN |
-| `GET /groups` | logged in | 200 my active groups |
-| `GET /groups/{id}` | member | 200 with members / 403 |
-| `POST /groups/{id}/members` | ADMIN | 201 / 403 / 404 / 409 |
-| `DELETE /groups/{id}/members/{userId}` | ADMIN or self | 204 / 403 / 404 / 409 |
+| `POST /groups/{id}/members` | owner | 201 / 400 / 403 / 404 / 409 |
+| `DELETE /groups/{id}/members/{userId}` | owner removes, member leaves | 204 / 403 / 404 / 409 |
+| `DELETE /groups/{id}` | owner | 204 / 403 (409 when balances exist) |
 
-- Active member means `left_at IS NULL`.
-- Group + ADMIN row are created in one transaction.
-- Re-adding a former member reactivates the old row as MEMBER.
-- Last ADMIN cannot leave. No role transfer or group delete in MVP.
-- Missing group and non-member both return 403.
-- Only ACTIVE users can be added.
-- Once expenses exist, a member with non-zero balance cannot leave.
-
-Start with **create group + list my groups**.
+**Step 3 notes:** body `{"email": "..."}`, trimmed and lowercased. Only ACTIVE registered users (else 404). Already active member: 409. Former member: reactivate the old row as MEMBER. Reuse `requireMember`, then check role is ADMIN. Audit the addition.
 
 ## 9. Later design (proposed)
 
-- Any active member can add expenses. Creator or ADMIN can void.
+- Any active member can add expenses. Expense creator or owner can void.
 - Fix a wrong entry by **void + re-add**; voided entries stay visible. Past settlements are not changed.
 - Money checks: splits sum to amount, no double submit, no voiding twice.
 - Expense form: description and amount; defaults are paid by me, today, equal split.
 - Frontend: Login, Register, **My Groups**, **Group page** (tabs: Expenses, Balances, Members, Activity). Add actions are popups.
-- Activity tab needs `GET /groups/{id}/activity` (members only).
+- Activity tab needs `GET /groups/{id}/activity` (members only, never expose `ip_address`).
 
 ## 10. Commits (Conventional Commits, one logical change each)
 
 1. Done: README + schema, project setup, security baseline, user entity, register, login, JWT filter + `/me`, refresh + logout, context docs
 2. `feat: add audit log module and audit auth events`
-3. `docs: update project context after audit module` (this file)
+3. `feat: add create and list groups`
+4. `feat: add group details with membership check`
+5. `docs: update project context after group details` (this file)
 
 ## 11. Updating this file
 

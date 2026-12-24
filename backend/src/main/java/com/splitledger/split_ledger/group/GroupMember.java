@@ -27,4 +27,6 @@ public class GroupMember {
         this.role = role;
         this.joinedAt = Instant.now();
     }
+
+    public GroupRole getRole() { return role; }
 }

@@ -53,4 +53,20 @@ public class GroupService {
                 .orElseThrow(() -> new ApiException(HttpStatus.UNAUTHORIZED,
                         "User not found or disabled"));
     }
+
+    @Transactional(readOnly = true)
+    public GroupDetailResponse details(Long userId, Long groupId) {
+        requireActiveUser(userId);
+        GroupMember me = requireMember(groupId, userId);
+        ExpenseGroup group = groups.findById(groupId).orElseThrow();
+
+        return new GroupDetailResponse(group.getId(), group.getName(), me.getRole(),
+                group.getCreatedAt(), members.findActiveMembers(groupId));
+    }
+
+    private GroupMember requireMember(Long groupId, Long userId) {
+        return members.findActiveMembership(groupId, userId)
+                .orElseThrow(() -> new ApiException(HttpStatus.FORBIDDEN,
+                        "You do not have access to this group"));
+    }
 }

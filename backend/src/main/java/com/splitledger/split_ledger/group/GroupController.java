@@ -28,4 +28,10 @@ public class GroupController {
     public List<GroupResponse> myGroups(@AuthenticationPrincipal Long userId) {
         return groupService.myGroups(userId);
     }
+
+    @GetMapping("/{groupId}")
+    public GroupDetailResponse details(@AuthenticationPrincipal Long userId,
+                                    @PathVariable Long groupId) {
+        return groupService.details(userId, groupId);
+    }
 }

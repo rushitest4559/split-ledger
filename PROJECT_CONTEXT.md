@@ -2,7 +2,7 @@
 
 > **AI model: read this fully before answering.** It is the complete handover. Do not ask the owner to repeat anything here. Follow section 2 strictly. At the end of a work session, output this whole file updated (section 11).
 
-Last updated: 2026-12-24
+Last updated: 2026-12-28
 
 ## 1. Project
 
@@ -48,7 +48,7 @@ $env:JWT_SECRET = [Convert]::ToBase64String((1..48 | ForEach-Object { Get-Random
 - Base package `com.splitledger.split_ledger`, **package by feature**: `auth/ user/ group/ expense/ audit/ common/ config/`
 - API prefix `/api/v1`, server `http://localhost:8080`
 - DTOs (Java `record`s) for all input/output. Never return entities.
-- Errors: `ApiException(HttpStatus, message)` → `GlobalExceptionHandler` → `ApiError`
+- Errors: `ApiException(HttpStatus, message)` → `GlobalExceptionHandler` → `ApiError`. The handler also covers validation errors (400) and `DataIntegrityViolationException` (409).
 - Stateless security, everything locked except `/health` and `/auth/**`. **401** = not logged in, **403** = not allowed.
 - Permission checks live in the **service layer**.
 - UTC everywhere: DB `DATETIME(6)`, Java `Instant`. Ids are `Long`.
@@ -58,7 +58,7 @@ $env:JWT_SECRET = [Convert]::ToBase64String((1..48 | ForEach-Object { Get-Random
 - `auth/`: `AuthController`, `AuthService`, `JwtService`, `JwtAuthFilter` (principal is the `Long` user id), `RefreshToken`, `RefreshTokenRepository`, `RefreshTokenService`, request/response DTOs
 - `user/`: `User`, `UserStatus`, `SystemRole`, `UserRepository` (`findByEmail`, `existsByEmail`), `UserResponse`, `UserController`
 - `audit/`: `AuditAction`, `AuditLog` (immutable), `AuditLogRepository` (save only), `AuditService`
-- `group/`: `ExpenseGroup`, `GroupMember` (`@EmbeddedId GroupMemberId`), `GroupRole`, `ExpenseGroupRepository`, `GroupMemberRepository` (`findMyGroups`, `findActiveMembership`, `findActiveMembers`), `GroupService` (`create`, `myGroups`, `details`, private `requireActiveUser`, `requireMember`), `GroupController`, `CreateGroupRequest`, `GroupResponse`, `GroupDetailResponse`, `GroupMemberResponse`
+- `group/`: `ExpenseGroup`, `GroupMember` (`@EmbeddedId GroupMemberId`, `rejoin`, `isActive`), `GroupRole`, `ExpenseGroupRepository`, `GroupMemberRepository` (`findMyGroups`, `findActiveMembership`, `findActiveMembers`), `GroupService` (`create`, `myGroups`, `details`, `addMember`, private `requireActiveUser`, `requireMember`), `GroupController`, `CreateGroupRequest`, `AddMemberRequest`, `GroupResponse`, `GroupDetailResponse`, `GroupMemberResponse`
 - `common/`, `config/` (`SecurityConfig`, `PasswordConfig`), `HealthController`
 
 | Endpoint | Auth | Result |
@@ -72,6 +72,7 @@ $env:JWT_SECRET = [Convert]::ToBase64String((1..48 | ForEach-Object { Get-Random
 | `POST /groups` | Bearer | 201, creator is ADMIN / 400 / 401 |
 | `GET /groups` | Bearer | 200 my active groups / 401 |
 | `GET /groups/{id}` | active member | 200 with members / 401 / 403 |
+| `POST /groups/{id}/members` | owner | 201 / 400 / 401 / 403 / 404 / 409 |
 
 ### Auth design
 - Access token: JWT HS256, 15 min, claims `sub` (user id), `role` (system role). Not revocable early (accepted).
@@ -85,7 +86,7 @@ $env:JWT_SECRET = [Convert]::ToBase64String((1..48 | ForEach-Object { Get-Random
 - Audit every **state change**. Never audit GET reads, token refresh or validation errors.
 - **Failed logins are not audited** (decided).
 - Never store passwords, hashes or tokens. `audit_log` is insert-only.
-- Now audited: `USER_REGISTERED`, `USER_LOGGED_IN`, `USER_LOGGED_OUT`, `GROUP_CREATED`
+- Now audited: `USER_REGISTERED`, `USER_LOGGED_IN`, `USER_LOGGED_OUT`, `GROUP_CREATED`, `GROUP_MEMBER_ADDED`
 - **Every new feature must add its audit calls as part of being done.**
 
 ## 5. Scope
@@ -100,7 +101,7 @@ $env:JWT_SECRET = [Convert]::ToBase64String((1..48 | ForEach-Object { Get-Random
 7. Void instead of delete
 8. Simple React frontend
 
-**After MVP (only if time):** Testcontainers tests, login rate limiting, `ApiError` for validation errors, README diagram, debt simplification.
+**After MVP (only if time):** Testcontainers tests, login rate limiting, README diagram, debt simplification.
 
 **Not planned in MVP:** invitations, ownership transfer, exact/percent splits, multi-currency, notifications, expense editing, unregistered members, email verification, social login, receipt scan, UPI import, token theft detection, log out all devices.
 
@@ -125,16 +126,18 @@ No `ON DELETE CASCADE`. Dummy data: manual SQL only, never in Flyway.
 - [x] Register, login, JWT filter, `/me`, refresh, logout (tested)
 - [x] Audit module + audit of register, login, logout (basic test; fuller audit testing later)
 - [x] Groups step 1: create + list my groups (tested)
-- [x] Groups step 2: group details with membership check (tested)
-- [ ] **Groups step 3: add member (NEXT)**
-- [ ] Groups step 4: remove member / leave
+- [x] Groups step 2: group details with membership check (tested, including non-owner MEMBER)
+- [x] Groups step 3: add member (tested in Postman)
+- [ ] **Groups step 4: remove member / leave (NEXT, confirm rules first)**
 - [ ] Groups step 5: delete group
 - [ ] Expenses + equal splits
 - [ ] Balances
 - [ ] Settlements
 - [ ] React frontend
 
-**Not yet tested:** a non-owner MEMBER viewing a group (needs step 3; no manual SQL used). Test it first after step 3.
+**Not yet tested:** re-adding a former member (needs step 4).
+
+**Known limitations:** an owner can learn whether an email is registered. Any database constraint failure returns a generic 409.
 
 ## 8. Groups rules (agreed with owner; may change in v2)
 
@@ -145,17 +148,17 @@ No `ON DELETE CASCADE`. Dummy data: manual SQL only, never in Flyway.
 - Missing group, deleted group and non-member all return the same 403.
 - Group roles are read from the DB on every request, not stored in the JWT. `PLATFORM_ADMIN` has no special group access.
 - Delete group = set `deleted_at`. Leave/remove = set `left_at`. History stays.
+- Adding a former member reactivates the old row as `MEMBER` with a new `joined_at`.
 - Once expenses exist: no leave/remove with a non-zero balance; no group delete until all balances are zero.
 
 ### Remaining endpoints
 
 | Endpoint | Who | Result |
 |---|---|---|
-| `POST /groups/{id}/members` | owner | 201 / 400 / 403 / 404 / 409 |
 | `DELETE /groups/{id}/members/{userId}` | owner removes, member leaves | 204 / 403 / 404 / 409 |
 | `DELETE /groups/{id}` | owner | 204 / 403 (409 when balances exist) |
 
-**Step 3 notes:** body `{"email": "..."}`, trimmed and lowercased. Only ACTIVE registered users (else 404). Already active member: 409. Former member: reactivate the old row as MEMBER. Reuse `requireMember`, then check role is ADMIN. Audit the addition.
+**Step 4 proposal (not yet confirmed):** no body. Member removing someone else: 403. Owner removing self: 409. Target not an active member: 404. Audit `GROUP_MEMBER_REMOVED` or `GROUP_MEMBER_LEFT`.
 
 ## 9. Later design (proposed)
 
@@ -172,7 +175,9 @@ No `ON DELETE CASCADE`. Dummy data: manual SQL only, never in Flyway.
 2. `feat: add audit log module and audit auth events`
 3. `feat: add create and list groups`
 4. `feat: add group details with membership check`
-5. `docs: update project context after group details` (this file)
+5. `docs: update project context after group details`
+6. `feat: add member to group by email`
+7. `docs: update project context after add member` (this file)
 
 ## 11. Updating this file
 

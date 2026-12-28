@@ -11,6 +11,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 import java.util.Map;
+import com.splitledger.split_ledger.user.User;
 
 @Service
 public class GroupService {
@@ -68,5 +69,36 @@ public class GroupService {
         return members.findActiveMembership(groupId, userId)
                 .orElseThrow(() -> new ApiException(HttpStatus.FORBIDDEN,
                         "You do not have access to this group"));
+    }
+
+        @Transactional
+    public GroupMemberResponse addMember(Long userId, Long groupId, AddMemberRequest request) {
+        requireActiveUser(userId);
+        if (requireMember(groupId, userId).getRole() != GroupRole.ADMIN) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "Only the owner can add members");
+        }
+
+        User target = users.findByEmail(request.email())
+                .filter(u -> u.getStatus() == UserStatus.ACTIVE)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "User not found"));
+
+        GroupMember existing = members
+                .findById(new GroupMemberId(groupId, target.getId()))
+                .orElse(null);
+
+        if (existing == null) {
+            members.save(new GroupMember(groupId, target.getId(), GroupRole.MEMBER));
+        } else if (existing.isActive()) {
+            throw new ApiException(HttpStatus.CONFLICT, "User is already a member");
+        } else {
+            existing.rejoin(); // saved automatically at commit
+        }
+
+        auditService.log(userId, groupId, AuditAction.GROUP_MEMBER_ADDED,
+                "GROUP_MEMBER", target.getId(), null,
+                Map.of("userId", target.getId(), "role", GroupRole.MEMBER.name()));
+
+        return new GroupMemberResponse(target.getId(), target.getName(),
+                target.getEmail(), GroupRole.MEMBER);
     }
 }

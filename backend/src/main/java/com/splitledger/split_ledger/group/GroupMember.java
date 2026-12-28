@@ -28,5 +28,13 @@ public class GroupMember {
         this.joinedAt = Instant.now();
     }
 
+    public void rejoin() {
+        this.role = GroupRole.MEMBER;
+        this.joinedAt = Instant.now();
+        this.leftAt = null;
+    }
+
     public GroupRole getRole() { return role; }
+
+    public boolean isActive() { return leftAt == null; }
 }

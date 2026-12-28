@@ -7,6 +7,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.dao.DataIntegrityViolationException;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
@@ -26,5 +27,13 @@ public class GlobalExceptionHandler {
         HttpStatus s = HttpStatus.BAD_REQUEST;
         return ResponseEntity.status(s)
                 .body(new ApiError(s.value(), s.getReasonPhrase(), msg, Instant.now()));
+    }
+
+    @ExceptionHandler(DataIntegrityViolationException.class)
+    public ResponseEntity<ApiError> handleConflict(DataIntegrityViolationException ex) {
+        HttpStatus s = HttpStatus.CONFLICT;
+        return ResponseEntity.status(s)
+                .body(new ApiError(s.value(), s.getReasonPhrase(),
+                        "Request conflicts with existing data", Instant.now()));
     }
 }

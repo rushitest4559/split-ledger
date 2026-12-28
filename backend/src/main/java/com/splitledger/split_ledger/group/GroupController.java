@@ -34,4 +34,12 @@ public class GroupController {
                                     @PathVariable Long groupId) {
         return groupService.details(userId, groupId);
     }
+
+    @PostMapping("/{groupId}/members")
+    @ResponseStatus(HttpStatus.CREATED)
+    public GroupMemberResponse addMember(@AuthenticationPrincipal Long userId,
+                                         @PathVariable Long groupId,
+                                         @Valid @RequestBody AddMemberRequest request) {
+        return groupService.addMember(userId, groupId, request);
+    }
 }

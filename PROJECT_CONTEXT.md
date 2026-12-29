@@ -2,7 +2,7 @@
 
 > **AI model: read this fully before answering.** It is the complete handover. Do not ask the owner to repeat anything here. Follow section 2 strictly. At the end of a work session, output this whole file updated (section 11).
 
-Last updated: 2026-12-28
+Last updated: 2026-12-29
 
 ## 1. Project
 
@@ -58,7 +58,7 @@ $env:JWT_SECRET = [Convert]::ToBase64String((1..48 | ForEach-Object { Get-Random
 - `auth/`: `AuthController`, `AuthService`, `JwtService`, `JwtAuthFilter` (principal is the `Long` user id), `RefreshToken`, `RefreshTokenRepository`, `RefreshTokenService`, request/response DTOs
 - `user/`: `User`, `UserStatus`, `SystemRole`, `UserRepository` (`findByEmail`, `existsByEmail`), `UserResponse`, `UserController`
 - `audit/`: `AuditAction`, `AuditLog` (immutable), `AuditLogRepository` (save only), `AuditService`
-- `group/`: `ExpenseGroup`, `GroupMember` (`@EmbeddedId GroupMemberId`, `rejoin`, `isActive`), `GroupRole`, `ExpenseGroupRepository`, `GroupMemberRepository` (`findMyGroups`, `findActiveMembership`, `findActiveMembers`), `GroupService` (`create`, `myGroups`, `details`, `addMember`, private `requireActiveUser`, `requireMember`), `GroupController`, `CreateGroupRequest`, `AddMemberRequest`, `GroupResponse`, `GroupDetailResponse`, `GroupMemberResponse`
+- `group/`: `ExpenseGroup`, `GroupMember` (`@EmbeddedId GroupMemberId`, `rejoin`, `leave`, `isActive`), `GroupRole`, `ExpenseGroupRepository`, `GroupMemberRepository` (`findMyGroups`, `findActiveMembership`, `findActiveMembers`), `GroupService` (`create`, `myGroups`, `details`, `addMember`, `removeMember`, private `requireActiveUser`, `requireMember`), `GroupController`, `CreateGroupRequest`, `AddMemberRequest`, `GroupResponse`, `GroupDetailResponse`, `GroupMemberResponse`
 - `common/`, `config/` (`SecurityConfig`, `PasswordConfig`), `HealthController`
 
 | Endpoint | Auth | Result |
@@ -73,6 +73,7 @@ $env:JWT_SECRET = [Convert]::ToBase64String((1..48 | ForEach-Object { Get-Random
 | `GET /groups` | Bearer | 200 my active groups / 401 |
 | `GET /groups/{id}` | active member | 200 with members / 401 / 403 |
 | `POST /groups/{id}/members` | owner | 201 / 400 / 401 / 403 / 404 / 409 |
+| `DELETE /groups/{id}/members/{userId}` | owner removes, member leaves | 204 / 401 / 403 / 404 / 409 |
 
 ### Auth design
 - Access token: JWT HS256, 15 min, claims `sub` (user id), `role` (system role). Not revocable early (accepted).
@@ -86,7 +87,7 @@ $env:JWT_SECRET = [Convert]::ToBase64String((1..48 | ForEach-Object { Get-Random
 - Audit every **state change**. Never audit GET reads, token refresh or validation errors.
 - **Failed logins are not audited** (decided).
 - Never store passwords, hashes or tokens. `audit_log` is insert-only.
-- Now audited: `USER_REGISTERED`, `USER_LOGGED_IN`, `USER_LOGGED_OUT`, `GROUP_CREATED`, `GROUP_MEMBER_ADDED`
+- Now audited: `USER_REGISTERED`, `USER_LOGGED_IN`, `USER_LOGGED_OUT`, `GROUP_CREATED`, `GROUP_MEMBER_ADDED`, `GROUP_MEMBER_REMOVED`, `GROUP_MEMBER_LEFT`
 - **Every new feature must add its audit calls as part of being done.**
 
 ## 5. Scope
@@ -127,38 +128,32 @@ No `ON DELETE CASCADE`. Dummy data: manual SQL only, never in Flyway.
 - [x] Audit module + audit of register, login, logout (basic test; fuller audit testing later)
 - [x] Groups step 1: create + list my groups (tested)
 - [x] Groups step 2: group details with membership check (tested, including non-owner MEMBER)
-- [x] Groups step 3: add member (tested in Postman)
-- [ ] **Groups step 4: remove member / leave (NEXT, confirm rules first)**
-- [ ] Groups step 5: delete group
+- [x] Groups step 3: add member (tested)
+- [x] Groups step 4: remove member / leave (tested, committed)
+- [ ] **Groups step 5: delete group (NEXT: code provided, add and test)**
 - [ ] Expenses + equal splits
 - [ ] Balances
 - [ ] Settlements
 - [ ] React frontend
-
-**Not yet tested:** re-adding a former member (needs step 4).
 
 **Known limitations:** an owner can learn whether an email is registered. Any database constraint failure returns a generic 409.
 
 ## 8. Groups rules (agreed with owner; may change in v2)
 
 - One owner per group (the creator, role `ADMIN`). No ownership transfer.
-- Owner adds and removes members and deletes the group. Owner **cannot leave**.
+- Owner adds and removes members and deletes the group. Owner **cannot leave**, even when alone (delete the group instead).
+- Owner can delete a group that still has members.
 - Members can view everything in their own group (name, email, role of members) and can leave.
 - Active member means `left_at IS NULL` and group `deleted_at IS NULL`.
 - Missing group, deleted group and non-member all return the same 403.
 - Group roles are read from the DB on every request, not stored in the JWT. `PLATFORM_ADMIN` has no special group access.
 - Delete group = set `deleted_at`. Leave/remove = set `left_at`. History stays.
 - Adding a former member reactivates the old row as `MEMBER` with a new `joined_at`.
-- Once expenses exist: no leave/remove with a non-zero balance; no group delete until all balances are zero.
+- Once expenses exist: no leave/remove with a non-zero balance; no group delete until all balances are zero. **The leave/remove check must be added with expenses.**
 
-### Remaining endpoints
+### Step 5 (code provided, not yet confirmed working)
 
-| Endpoint | Who | Result |
-|---|---|---|
-| `DELETE /groups/{id}/members/{userId}` | owner removes, member leaves | 204 / 403 / 404 / 409 |
-| `DELETE /groups/{id}` | owner | 204 / 403 (409 when balances exist) |
-
-**Step 4 proposal (not yet confirmed):** no body. Member removing someone else: 403. Owner removing self: 409. Target not an active member: 404. Audit `GROUP_MEMBER_REMOVED` or `GROUP_MEMBER_LEFT`.
+`DELETE /groups/{id}`: owner only, 204 / 401 / 403. Sets `deleted_at`, audits `GROUP_DELETED`. Deleting twice returns 403. Adds `ExpenseGroup.delete()` and `GroupService.deleteGroup`.
 
 ## 9. Later design (proposed)
 
@@ -177,7 +172,9 @@ No `ON DELETE CASCADE`. Dummy data: manual SQL only, never in Flyway.
 4. `feat: add group details with membership check`
 5. `docs: update project context after group details`
 6. `feat: add member to group by email`
-7. `docs: update project context after add member` (this file)
+7. `docs: update project context after add member`
+8. `feat: add remove member and leave group`
+9. `docs: update project context after remove member` (this file)
 
 ## 11. Updating this file
 

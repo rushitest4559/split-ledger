@@ -101,4 +101,28 @@ public class GroupService {
         return new GroupMemberResponse(target.getId(), target.getName(),
                 target.getEmail(), GroupRole.MEMBER);
     }
+
+    @Transactional
+    public void removeMember(Long userId, Long groupId, Long targetId) {
+        requireActiveUser(userId);
+        GroupMember me = requireMember(groupId, userId);
+        boolean self = userId.equals(targetId);
+        boolean owner = me.getRole() == GroupRole.ADMIN;
+
+        if (!self && !owner) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "Only the owner can remove other members");
+        }
+        if (self && owner) {
+            throw new ApiException(HttpStatus.CONFLICT, "Owner cannot leave the group");
+        }
+
+        GroupMember target = self ? me : members.findActiveMembership(groupId, targetId)
+                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "Member not found"));
+        target.leave(); // saved automatically at commit
+
+        auditService.log(userId, groupId,
+                self ? AuditAction.GROUP_MEMBER_LEFT : AuditAction.GROUP_MEMBER_REMOVED,
+                "GROUP_MEMBER", targetId,
+                Map.of("userId", targetId, "role", target.getRole().name()), null);
+    }
 }

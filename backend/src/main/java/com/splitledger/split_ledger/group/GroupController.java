@@ -42,4 +42,12 @@ public class GroupController {
                                          @Valid @RequestBody AddMemberRequest request) {
         return groupService.addMember(userId, groupId, request);
     }
+
+    @DeleteMapping("/{groupId}/members/{memberId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void removeMember(@AuthenticationPrincipal Long userId,
+                            @PathVariable Long groupId,
+                            @PathVariable Long memberId) {
+        groupService.removeMember(userId, groupId, memberId);
+    }
 }

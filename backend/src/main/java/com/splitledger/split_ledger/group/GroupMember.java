@@ -34,6 +34,10 @@ public class GroupMember {
         this.leftAt = null;
     }
 
+    public void leave() {
+        this.leftAt = Instant.now();
+    }
+
     public GroupRole getRole() { return role; }
 
     public boolean isActive() { return leftAt == null; }

@@ -37,4 +37,11 @@ public interface GroupMemberRepository extends JpaRepository<GroupMember, GroupM
             order by m.joinedAt, u.id
             """)
     List<GroupMemberResponse> findActiveMembers(@Param("groupId") Long groupId);
+
+    @Query("""
+            select m.id.userId from GroupMember m
+            where m.id.groupId = :groupId and m.leftAt is null
+            order by m.id.userId
+            """)
+    List<Long> findActiveUserIds(@Param("groupId") Long groupId);
 }

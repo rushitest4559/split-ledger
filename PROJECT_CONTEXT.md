@@ -58,7 +58,7 @@ $env:JWT_SECRET = [Convert]::ToBase64String((1..48 | ForEach-Object { Get-Random
 - `auth/`: `AuthController`, `AuthService`, `JwtService`, `JwtAuthFilter` (principal is the `Long` user id), `RefreshToken`, `RefreshTokenRepository`, `RefreshTokenService`, request/response DTOs
 - `user/`: `User`, `UserStatus`, `SystemRole`, `UserRepository` (`findByEmail`, `existsByEmail`), `UserResponse`, `UserController`
 - `audit/`: `AuditAction`, `AuditLog` (immutable), `AuditLogRepository` (save only), `AuditService`
-- `group/`: `ExpenseGroup`, `GroupMember` (`@EmbeddedId GroupMemberId`, `rejoin`, `leave`, `isActive`), `GroupRole`, `ExpenseGroupRepository`, `GroupMemberRepository` (`findMyGroups`, `findActiveMembership`, `findActiveMembers`), `GroupService` (`create`, `myGroups`, `details`, `addMember`, `removeMember`, private `requireActiveUser`, `requireMember`), `GroupController`, `CreateGroupRequest`, `AddMemberRequest`, `GroupResponse`, `GroupDetailResponse`, `GroupMemberResponse`
+- `group/`: `ExpenseGroup` (`delete`), `GroupMember` (`@EmbeddedId GroupMemberId`, `rejoin`, `leave`, `isActive`), `GroupRole`, `ExpenseGroupRepository`, `GroupMemberRepository` (`findMyGroups`, `findActiveMembership`, `findActiveMembers`), `GroupService` (`create`, `myGroups`, `details`, `addMember`, `removeMember`, `deleteGroup`, private `requireActiveUser`, `requireMember`), `GroupController`, `CreateGroupRequest`, `AddMemberRequest`, `GroupResponse`, `GroupDetailResponse`, `GroupMemberResponse`
 - `common/`, `config/` (`SecurityConfig`, `PasswordConfig`), `HealthController`
 
 | Endpoint | Auth | Result |
@@ -74,6 +74,7 @@ $env:JWT_SECRET = [Convert]::ToBase64String((1..48 | ForEach-Object { Get-Random
 | `GET /groups/{id}` | active member | 200 with members / 401 / 403 |
 | `POST /groups/{id}/members` | owner | 201 / 400 / 401 / 403 / 404 / 409 |
 | `DELETE /groups/{id}/members/{userId}` | owner removes, member leaves | 204 / 401 / 403 / 404 / 409 |
+| `DELETE /groups/{id}` | owner | 204 (soft delete) / 401 / 403 |
 
 ### Auth design
 - Access token: JWT HS256, 15 min, claims `sub` (user id), `role` (system role). Not revocable early (accepted).
@@ -87,7 +88,7 @@ $env:JWT_SECRET = [Convert]::ToBase64String((1..48 | ForEach-Object { Get-Random
 - Audit every **state change**. Never audit GET reads, token refresh or validation errors.
 - **Failed logins are not audited** (decided).
 - Never store passwords, hashes or tokens. `audit_log` is insert-only.
-- Now audited: `USER_REGISTERED`, `USER_LOGGED_IN`, `USER_LOGGED_OUT`, `GROUP_CREATED`, `GROUP_MEMBER_ADDED`, `GROUP_MEMBER_REMOVED`, `GROUP_MEMBER_LEFT`
+- Now audited: `USER_REGISTERED`, `USER_LOGGED_IN`, `USER_LOGGED_OUT`, `GROUP_CREATED`, `GROUP_MEMBER_ADDED`, `GROUP_MEMBER_REMOVED`, `GROUP_MEMBER_LEFT`, `GROUP_DELETED`
 - **Every new feature must add its audit calls as part of being done.**
 
 ## 5. Scope
@@ -130,8 +131,8 @@ No `ON DELETE CASCADE`. Dummy data: manual SQL only, never in Flyway.
 - [x] Groups step 2: group details with membership check (tested, including non-owner MEMBER)
 - [x] Groups step 3: add member (tested)
 - [x] Groups step 4: remove member / leave (tested, committed)
-- [ ] **Groups step 5: delete group (NEXT: code provided, add and test)**
-- [ ] Expenses + equal splits
+- [x] Groups step 5: delete group (tested, committed)
+- [ ] **Expenses + equal splits (NEXT, discuss first)**
 - [ ] Balances
 - [ ] Settlements
 - [ ] React frontend
@@ -150,10 +151,6 @@ No `ON DELETE CASCADE`. Dummy data: manual SQL only, never in Flyway.
 - Delete group = set `deleted_at`. Leave/remove = set `left_at`. History stays.
 - Adding a former member reactivates the old row as `MEMBER` with a new `joined_at`.
 - Once expenses exist: no leave/remove with a non-zero balance; no group delete until all balances are zero. **The leave/remove check must be added with expenses.**
-
-### Step 5 (code provided, not yet confirmed working)
-
-`DELETE /groups/{id}`: owner only, 204 / 401 / 403. Sets `deleted_at`, audits `GROUP_DELETED`. Deleting twice returns 403. Adds `ExpenseGroup.delete()` and `GroupService.deleteGroup`.
 
 ## 9. Later design (proposed)
 
@@ -174,7 +171,8 @@ No `ON DELETE CASCADE`. Dummy data: manual SQL only, never in Flyway.
 6. `feat: add member to group by email`
 7. `docs: update project context after add member`
 8. `feat: add remove member and leave group`
-9. `docs: update project context after remove member` (this file)
+9. `feat: add soft delete group`
+10. `docs: update project context after delete group` (this file)
 
 ## 11. Updating this file
 

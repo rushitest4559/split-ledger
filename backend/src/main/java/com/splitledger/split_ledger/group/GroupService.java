@@ -125,4 +125,18 @@ public class GroupService {
                 "GROUP_MEMBER", targetId,
                 Map.of("userId", targetId, "role", target.getRole().name()), null);
     }
+
+    @Transactional
+    public void deleteGroup(Long userId, Long groupId) {
+        requireActiveUser(userId);
+        if (requireMember(groupId, userId).getRole() != GroupRole.ADMIN) {
+            throw new ApiException(HttpStatus.FORBIDDEN, "Only the owner can delete the group");
+        }
+
+        ExpenseGroup group = groups.findById(groupId).orElseThrow();
+        group.delete(); // saved automatically at commit
+
+        auditService.log(userId, groupId, AuditAction.GROUP_DELETED,
+                "GROUP", groupId, Map.of("name", group.getName()), null);
+    }
 }

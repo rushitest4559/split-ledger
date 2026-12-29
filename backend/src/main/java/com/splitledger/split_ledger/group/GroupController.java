@@ -50,4 +50,11 @@ public class GroupController {
                             @PathVariable Long memberId) {
         groupService.removeMember(userId, groupId, memberId);
     }
+
+    @DeleteMapping("/{groupId}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void deleteGroup(@AuthenticationPrincipal Long userId,
+                            @PathVariable Long groupId) {
+        groupService.deleteGroup(userId, groupId);
+    }
 }

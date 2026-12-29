@@ -31,6 +31,10 @@ public class ExpenseGroup {
         this.createdBy = createdBy;
     }
 
+    public void delete() {
+        this.deletedAt = Instant.now();
+    }
+
     @PrePersist
     void onCreate() {
         createdAt = Instant.now().truncatedTo(ChronoUnit.MICROS);

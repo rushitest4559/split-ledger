@@ -58,7 +58,8 @@ $env:JWT_SECRET = [Convert]::ToBase64String((1..48 | ForEach-Object { Get-Random
 - `auth/`: `AuthController`, `AuthService`, `JwtService`, `JwtAuthFilter` (principal is the `Long` user id), `RefreshToken`, `RefreshTokenRepository`, `RefreshTokenService`, request/response DTOs
 - `user/`: `User`, `UserStatus`, `SystemRole`, `UserRepository` (`findByEmail`, `existsByEmail`), `UserResponse`, `UserController`
 - `audit/`: `AuditAction`, `AuditLog` (immutable), `AuditLogRepository` (save only), `AuditService`
-- `group/`: `ExpenseGroup` (`delete`), `GroupMember` (`@EmbeddedId GroupMemberId`, `rejoin`, `leave`, `isActive`), `GroupRole`, `ExpenseGroupRepository`, `GroupMemberRepository` (`findMyGroups`, `findActiveMembership`, `findActiveMembers`), `GroupService` (`create`, `myGroups`, `details`, `addMember`, `removeMember`, `deleteGroup`, private `requireActiveUser`, `requireMember`), `GroupController`, `CreateGroupRequest`, `AddMemberRequest`, `GroupResponse`, `GroupDetailResponse`, `GroupMemberResponse`
+- `group/`: `ExpenseGroup` (`delete`), `GroupMember` (`@EmbeddedId GroupMemberId`, `rejoin`, `leave`, `isActive`), `GroupRole`, `ExpenseGroupRepository`, `GroupMemberRepository` (`findMyGroups`, `findActiveMembership`, `findActiveMembers`, `findActiveUserIds`), `GroupService` (`create`, `myGroups`, `details`, `addMember`, `removeMember`, `deleteGroup`, private `requireActiveUser`, `requireMember`), `GroupController`, `CreateGroupRequest`, `AddMemberRequest`, `GroupResponse`, `GroupDetailResponse`, `GroupMemberResponse`
+- `expense/`: `Expense`, `ExpenseSplit`, `ExpenseSplitId`, `ExpenseRepository`, `ExpenseSplitRepository`, `CreateExpenseRequest`, `ExpenseResponse`, `ExpenseService` (`add`), `ExpenseController`
 - `common/`, `config/` (`SecurityConfig`, `PasswordConfig`), `HealthController`
 
 | Endpoint | Auth | Result |
@@ -75,6 +76,7 @@ $env:JWT_SECRET = [Convert]::ToBase64String((1..48 | ForEach-Object { Get-Random
 | `POST /groups/{id}/members` | owner | 201 / 400 / 401 / 403 / 404 / 409 |
 | `DELETE /groups/{id}/members/{userId}` | owner removes, member leaves | 204 / 401 / 403 / 404 / 409 |
 | `DELETE /groups/{id}` | owner | 204 (soft delete) / 401 / 403 |
+| `POST /groups/{id}/expenses` | active member | 201 / 400 / 401 / 403 |
 
 ### Auth design
 - Access token: JWT HS256, 15 min, claims `sub` (user id), `role` (system role). Not revocable early (accepted).
@@ -88,7 +90,7 @@ $env:JWT_SECRET = [Convert]::ToBase64String((1..48 | ForEach-Object { Get-Random
 - Audit every **state change**. Never audit GET reads, token refresh or validation errors.
 - **Failed logins are not audited** (decided).
 - Never store passwords, hashes or tokens. `audit_log` is insert-only.
-- Now audited: `USER_REGISTERED`, `USER_LOGGED_IN`, `USER_LOGGED_OUT`, `GROUP_CREATED`, `GROUP_MEMBER_ADDED`, `GROUP_MEMBER_REMOVED`, `GROUP_MEMBER_LEFT`, `GROUP_DELETED`
+- Now audited: `USER_REGISTERED`, `USER_LOGGED_IN`, `USER_LOGGED_OUT`, `GROUP_CREATED`, `GROUP_MEMBER_ADDED`, `GROUP_MEMBER_REMOVED`, `GROUP_MEMBER_LEFT`, `GROUP_DELETED`, `EXPENSE_ADDED`
 - **Every new feature must add its audit calls as part of being done.**
 
 ## 5. Scope
@@ -132,12 +134,17 @@ No `ON DELETE CASCADE`. Dummy data: manual SQL only, never in Flyway.
 - [x] Groups step 3: add member (tested)
 - [x] Groups step 4: remove member / leave (tested, committed)
 - [x] Groups step 5: delete group (tested, committed)
-- [ ] **Expenses + equal splits (NEXT, discuss first)**
+- [x] Expenses step 1: add expense with equal split (tested, committed)
+- [ ] **List expenses (NEXT)**
+- [ ] Void expense
 - [ ] Balances
 - [ ] Settlements
+- [ ] Block leave/remove/group delete on non-zero balance
+- [ ] Activity log endpoint
+- [ ] CORS for React
 - [ ] React frontend
 
-**Known limitations:** an owner can learn whether an email is registered. Any database constraint failure returns a generic 409.
+**Known limitations:** an owner can learn whether an email is registered. Any database constraint failure returns a generic 409. Sending the same add-expense request twice creates two expenses (frontend disables the button). Until the balance check is built, members with debts can leave.
 
 ## 8. Groups rules (agreed with owner; may change in v2)
 
@@ -154,7 +161,9 @@ No `ON DELETE CASCADE`. Dummy data: manual SQL only, never in Flyway.
 
 ## 9. Later design (proposed)
 
-- Any active member can add expenses. Expense creator or owner can void.
+- **Agreed and built:** any active member can add; `paidBy` can be any active member (default: caller); equal split only; `participantIds` defaults to all active members; extra paise go to the lowest user ids; `expenseDate` defaults to today (Asia/Kolkata).
+- `amountPaise` is a positive whole number, up to 9 digits.
+- Agreed, not built: expense creator or owner can void.
 - Fix a wrong entry by **void + re-add**; voided entries stay visible. Past settlements are not changed.
 - Money checks: splits sum to amount, no double submit, no voiding twice.
 - Expense form: description and amount; defaults are paid by me, today, equal split.
@@ -172,7 +181,9 @@ No `ON DELETE CASCADE`. Dummy data: manual SQL only, never in Flyway.
 7. `docs: update project context after add member`
 8. `feat: add remove member and leave group`
 9. `feat: add soft delete group`
-10. `docs: update project context after delete group` (this file)
+10. `docs: update project context after delete group`
+11. `feat: add expense with equal split`
+12. `docs: update project context after add expense` (this file)
 
 ## 11. Updating this file
 
